@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rasm kichraytirgich</title>
+<meta name="description" content="Rasm hajmini telefonning o‘zida kichraytiring. Rasm hech qayerga yuborilmaydi.">
+<style>
+:root{color-scheme:light dark;--bg:#eef2f7;--card:#fff;--ink:#14213d;--mute:#55627a;--main:#2343d6;--on:#fff;--ok:#0f8a5f}
+@media(prefers-color-scheme:dark){:root{--bg:#10162a;--card:#1a2340;--ink:#eef1fb;--mute:#a7b1cc;--main:#8ea2ff;--on:#10162a;--ok:#55d6a4}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:34rem;padding:1.25rem;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+h1{font-size:2rem;line-height:1.1;margin:.5rem 0}p{color:var(--mute)}
+label{display:block;margin:.8rem 0;font-weight:600}
+select,input{width:100%;margin-top:.25rem;padding:.7rem;font:inherit;border:1px solid var(--mute);border-radius:.5rem;background:var(--card);color:var(--ink)}
+.pick{padding:1.5rem;border:2px dashed var(--main);border-radius:1rem;text-align:center}
+.item{background:var(--card);border-radius:.75rem;padding:1rem;margin-top:1rem;overflow-wrap:anywhere}
+.bar{height:.75rem;background:var(--ok);border-radius:1rem;min-width:3px}.bar.old{background:var(--mute);width:100%}
+a{display:block;text-align:center;background:var(--main);color:var(--on);padding:.7rem;border-radius:.5rem;margin-top:.75rem;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<h1>Rasm hajmini kichraytiring</h1>
+<p>Rasm telefoningizdan chiqmaydi: hammasi shu sahifaning o‘zida bajariladi.</p>
+<label>Kerakli hajm
+<select id="limit"><option value="0">Sifatni saqlab kichraytirish</option><option value="102400">100 KB gacha</option><option value="204800" selected>200 KB gacha</option><option value="512000">500 KB gacha</option><option value="1048576">1 MB gacha</option></select></label>
+<label>Eng uzun tomoni
+<select id="max"><option value="0">O‘zgarmasin</option><option value="2048">2048 piksel</option><option value="1280" selected>1280 piksel</option><option value="800">800 piksel</option></select></label>
+<label>Format
+<select id="type"><option value="image/jpeg">JPG (hamma joyda ochiladi)</option><option value="image/webp">WebP (kichikroq)</option></select></label>
+<label class="pick">Rasm tanlang<input id="files" type="file" accept="image/*" multiple></label>
+<div id="out" aria-live="polite"></div>
+<script type="module">
+import { fit, size, outName, toTarget } from './core.js';
+const $ = id => document.getElementById(id);
+const el = (tag, parent, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; parent.append(e); return e; };
+let files = [], urls = [], job = 0;
+
+async function shrink(file, opt) {
+  const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const canvas = document.createElement('canvas');
+  const encode = (w, h, q) => new Promise((ok, fail) => {
+    canvas.width = w; canvas.height = h;
+    const c = canvas.getContext('2d');
+    if (opt.type === 'image/jpeg') { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); }
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, 0, 0, w, h);
+    canvas.toBlob(b => b ? ok(b) : fail(new Error()), opt.type, q);
+  });
+  const [w, h] = fit(img.width, img.height, opt.max);
+  try {
+    return opt.limit ? await toTarget(encode, w, h, opt.limit) : { blob: await encode(w, h, 0.8), w, h };
+  } finally { img.close(); }
+}
+
+async function run() {
+  const mine = ++job, opt = { limit: +$('limit').value, max: +$('max').value, type: $('type').value };
+  urls.forEach(URL.revokeObjectURL); urls = []; $('out').textContent = '';
+  for (const file of files) {
+    const box = el('div', $('out'), '', 'item');
+    el('strong', box, file.name);
+    const status = el('p', box, 'Kichraytirilmoqda…');
+    try {
+      const { blob, w, h } = await shrink(file, opt);
+      if (mine !== job) return;
+      if (blob.size >= file.size) { status.textContent = `Bu rasm allaqachon kichik (${size(file.size)}). Kichikroq hajm yoki o‘lchamni tanlang.`; continue; }
+      const less = Math.round((1 - blob.size / file.size) * 100);
+      status.textContent = `${size(file.size)} → ${size(blob.size)} (${less}% kam), ${w}×${h}` + (opt.limit && blob.size > opt.limit ? '. Tanlangan hajmga sig‘madi.' : '');
+      el('div', box, '', 'bar old');
+      el('div', box, '', 'bar').style.width = (blob.size / file.size * 100) + '%';
+      const a = el('a', box, 'Yuklab olish');
+      urls.push(a.href = URL.createObjectURL(blob));
+      a.download = outName(file.name, blob.type);
+    } catch { status.textContent = 'Bu rasm ochilmadi. JPG yoki PNG rasm tanlang.'; }
+  }
+}
+$('files').onchange = e => { files = [...e.target.files]; run(); };
+for (const id of ['limit', 'max', 'type']) $(id).onchange = run;
+</script>
+</body>
+</html>
